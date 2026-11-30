@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
 import { decodeCsv, readImportWorkbook } from './import-workbook.js';
 import { normalizeRecordText } from '../shared/text.js';
+import { parseImportNumber } from '../shared/numbers.js';
 
 const rows = [
   ['Fecha', 'Razón', 'Granja', 'Técnica', 'Interpretación', 'Comentarios'],
@@ -66,3 +67,20 @@ test('normalizes API text without changing numeric, null or original values', ()
   assert.deepEqual(normalizeRecordText(input), { granja: 'Peña', razon: 'Revisión', resultado: 1.5, lote: null });
   assert.equal(input.granja, 'Pen\u0303a');
 });
+
+for (const bookType of ['xlsx', 'xls', 'csv']) {
+  test(`imports signed decimal result and cutoff cells from ${bookType}`, () => {
+    const source = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(source, XLSX.utils.aoa_to_sheet([
+      ['Resultado', 'Punto de corte'], [-0.25, -1.5], ['-0.125', '-0,25'],
+    ]), 'Registros');
+    const bytes = XLSX.write(source, { type: 'array', bookType });
+    const imported = parsedRows(bytes, `datos.${bookType}`);
+    const values = imported.slice(1).map(row => row.map((value, index) => {
+      const parsed = parseImportNumber(index === 0 ? 'resultado' : 'puntoCorte', value);
+      assert.equal(parsed.valid, true);
+      return Number(parsed.value);
+    }));
+    assert.deepEqual(values, [[-0.25, -1.5], [-0.125, -0.25]]);
+  });
+}

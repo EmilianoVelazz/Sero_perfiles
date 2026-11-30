@@ -75,6 +75,10 @@ Los acentos se normalizan a NFC antes de validar y guardar. Los archivos XLS/XLS
 conservan su lectura binaria. Si un archivo ya contiene el símbolo de reemplazo
 `�`, se rechaza con un mensaje para corregir el original en lugar de almacenarlo.
 La conexión MySQL declara explícitamente `utf8mb4_unicode_ci`.
+La captura y la carga masiva aceptan negativos y decimales en **Resultado** y
+**Punto de corte**, con punto o coma decimal. Un valor como `-0.25` se valida
+como número; las fórmulas se rechazan. Edad y número de muestras conservan sus
+validaciones de valores no negativos, y el número de muestras debe ser entero.
 
 ```powershell
 npm test

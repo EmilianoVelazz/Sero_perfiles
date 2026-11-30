@@ -4,7 +4,7 @@ import dotenv from 'dotenv';
 import express from 'express';
 import { createDatabase } from './database.js';
 import { normalizeDiseaseName, normalizeRecordText } from '../shared/text.js';
-import { parseCutoff } from '../shared/numbers.js';
+import { parseSignedDecimal } from '../shared/numbers.js';
 
 dotenv.config();
 
@@ -235,10 +235,10 @@ function validateRecord(record) {
   if (!String(record.empresa || '').trim()) errors.push('La empresa es obligatoria.');
   if (!String(record.granja || '').trim()) errors.push('La granja es obligatoria.');
   if (!String(record.enfermedad || '').trim()) errors.push('La enfermedad es obligatoria.');
-  for (const [key, label] of [['edad', 'Edad'], ['resultado', 'Resultado']]) {
-    if (!isNonNegativeNumber(record[key])) errors.push(`${label} debe ser un número no negativo.`);
+  if (!isNonNegativeNumber(record.edad)) errors.push('Edad debe ser un número no negativo.');
+  for (const [key, label] of [['resultado', 'Resultado'], ['puntoCorte', 'Punto de corte']]) {
+    if (!parseSignedDecimal(record[key]).valid) errors.push(`${label} debe ser un número válido: positivo, negativo o decimal.`);
   }
-  if (!parseCutoff(record.puntoCorte).valid) errors.push('Punto de corte debe ser un número válido: positivo, negativo o decimal.');
   if (!isNonNegativeInteger(record.numMuestras)) errors.push('Número de muestras debe ser un entero no negativo.');
   const limits = { empresa: 120, flujo: 120, granja: 180, caseta: 80, lote: 100, funcion: 100, identidad: 100, muestra: 100, laboratorio: 120, caso: 120, enfermedad: 140, tecnica: 100, interpretacion: 80 };
   for (const [key, limit] of Object.entries(limits)) {
@@ -279,8 +279,8 @@ function recordParams(record, date, userId) {
     num_muestras: emptyToNull(record.numMuestras),
     enfermedad: record.enfermedad,
     tecnica: emptyToNull(record.tecnica),
-    resultado: emptyToNull(record.resultado),
-    punto_corte: parseCutoff(record.puntoCorte).value,
+    resultado: parseSignedDecimal(record.resultado).value,
+    punto_corte: parseSignedDecimal(record.puntoCorte).value,
     interpretacion: emptyToNull(record.interpretacion),
     comentarios: emptyToNull(record.comentarios),
     creado_por: userId,

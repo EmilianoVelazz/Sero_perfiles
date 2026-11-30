@@ -22,7 +22,7 @@ import {
 import './styles.css';
 import { readImportWorkbook } from './import-workbook.js';
 import { normalizeDiseaseName, normalizeFarmName } from '../shared/text.js';
-import { parseCutoff } from '../shared/numbers.js';
+import { isSignedDecimalField, parseImportNumber } from '../shared/numbers.js';
 
 const API_BASE = import.meta.env?.VITE_API_URL || (['localhost', '127.0.0.1'].includes(window.location.hostname) ? 'http://127.0.0.1:3002/api' : '/api');
 const PAGE_SIZE = 100;
@@ -897,7 +897,7 @@ function RecordForm({ form, setForm, onSubmit }) {
       <FormSection title="Resultado diagnostico">
         <Select label="Enfermedad" value={form.enfermedad} options={options.enfermedad} onChange={(v) => update('enfermedad', v)} />
         <Select label="Tecnica" value={form.tecnica} options={options.tecnica} onChange={(v) => update('tecnica', v)} />
-        <Field label="Resultado" type="number" min="0" step="0.001" value={form.resultado} onChange={(v) => update('resultado', v)} />
+        <Field label="Resultado" type="number" step="any" value={form.resultado} onChange={(v) => update('resultado', v)} />
         <Field label="Punto de corte" type="number" step="any" value={form.puntoCorte} onChange={(v) => update('puntoCorte', v)} />
         <Select label="Interpretacion" value={form.interpretacion} options={options.interpretacion} onChange={(v) => update('interpretacion', v)} />
         <label className="field wide">
@@ -1217,13 +1217,14 @@ function BulkUpload({ apiRequest }) {
       ['No cambies los nombres de las columnas.'],
       ['Obligatorios: Fecha, Empresa, Granja y Enfermedad.'],
       ['Fecha: usa AAAA-MM-DD, por ejemplo 2026-04-08. No se aceptan fechas inexistentes ni texto.'],
-      ['Los campos numéricos no aceptan letras ni fórmulas. Edad y Resultado deben ser no negativos; Num muestras debe ser entero no negativo.'],
-      ['Punto de corte acepta valores positivos, negativos y decimales; por ejemplo 0.5, -0.25 o -0,25.'],
+      ['Los campos numéricos no aceptan letras ni fórmulas. Edad debe ser no negativa; Num muestras debe ser entero no negativo.'],
+      ['Resultado y Punto de corte aceptan valores positivos, negativos y decimales; por ejemplo 0.5, -0.25 o -0,25.'],
       ['Empresa, Flujo, Función, Laboratorio, Enfermedad, Técnica e Interpretación deben coincidir con las opciones del sistema.'],
       [],
       ['Ejemplo válido'],
       ['Fecha', 'Empresa', 'Flujo', 'Granja', 'Enfermedad', 'Edad', 'Num muestras', 'Resultado'],
       ['2026-04-08', 'Vallyava', 'Joya', 'Granja ejemplo', 'Mycoplasma', 23, 24, 1.42],
+      ['2026-04-08', 'Vallyava', 'Joya', 'Granja ejemplo', 'Mycoplasma', 23, 24, -0.25],
       [],
       ['Ejemplos que se rechazan'],
       ['Fecha', 'Motivo'],
@@ -1297,8 +1298,8 @@ function BulkUpload({ apiRequest }) {
           if (String(value).includes('\uFFFD')) errors.push({ cell, message: `${label} contiene texto dañado (�). Corrige el archivo original.` });
           if (required && !value) errors.push({ cell: cell || 'Encabezados', message: `${label} es obligatorio.` });
           if (value && typeof value === 'string' && /[\u0000-\u001F\u007F]/.test(value)) errors.push({ cell, message: `${label} contiene un carácter no permitido.` });
-          const signedCutoff = key === 'puntoCorte' && parseCutoff(value).valid;
-          if (value && typeof value === 'string' && /^[=+\-@]/.test(value) && key !== 'fecha' && !signedCutoff) errors.push({ cell, message: `${label} no puede iniciar con un carácter de fórmula.` });
+          const signedNumber = isSignedDecimalField(key) && parseImportNumber(key, value).valid;
+          if (value && typeof value === 'string' && /^[=+\-@]/.test(value) && key !== 'fecha' && !signedNumber) errors.push({ cell, message: `${label} no puede iniciar con un carácter de fórmula.` });
           if (limits[key] && value && !/^[\p{L}\p{N}\s.,()/#-]+$/u.test(String(value))) errors.push({ cell, message: `${label} contiene caracteres especiales no permitidos.` });
           if (limits[key] && value && String(value).length > limits[key]) errors.push({ cell, message: `${label} excede ${limits[key]} caracteres.` });
           if (value && catalogValues[key]) {
@@ -1312,15 +1313,11 @@ function BulkUpload({ apiRequest }) {
           if (fieldIndex[key] === undefined) return;
           const value = record[key];
           if (value === '') return;
-          if (key === 'puntoCorte') {
-            const parsed = parseCutoff(value);
-            if (!parsed.valid) errors.push({ cell: `${XLSX.utils.encode_col(fieldIndex[key])}${rowNumber}`, message: `${label} ${displayValue(value)} debe ser un número válido: positivo, negativo o decimal.` });
-            else record[key] = parsed.value;
-            return;
-          }
-          const pattern = integer ? /^\d+$/ : /^\d+(?:[.,]\d+)?$/;
-          if (!pattern.test(value) || Number(value.replace(',', '.')) < 0) errors.push({ cell: `${XLSX.utils.encode_col(fieldIndex[key])}${rowNumber}`, message: `${label} ${displayValue(value)} debe ser ${integer ? 'un entero' : 'un número'} no negativo.` });
-          else record[key] = value.replace(',', '.');
+          const parsed = parseImportNumber(key, value);
+          if (!parsed.valid) {
+            const rule = isSignedDecimalField(key) ? 'un número válido: positivo, negativo o decimal' : `${integer ? 'un entero' : 'un número'} no negativo`;
+            errors.push({ cell: `${XLSX.utils.encode_col(fieldIndex[key])}${rowNumber}`, message: `${label} ${displayValue(value)} debe ser ${rule}.` });
+          } else record[key] = parsed.value;
         });
         records.push(record);
       });
